@@ -611,7 +611,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M4 6h6l4 6-4 6H4l4-6zm8 0h6l4 6-4 6h-6l4-6z"/></svg>
       </div>
       <div>
-        <h1>DualTorrent <span class="ver">v2.5</span></h1>
+        <h1>DualTorrent <span class="ver">v3.0 LT</span></h1>
         <div class="sub">Live seekable torrent streamer · Dual-ISP TCP bonding · PotPlayer ready</div>
       </div>
     </div>
@@ -1295,7 +1295,7 @@ function render(s) {
   const seeds = ts.reduce((a, t) => a + (t.connectedSeeders || 0), 0);
   $('totalSpeed').textContent = `${fmtSpeed(sumBps)} · ${fmtMbps(sumBps)}`;
   $('totalMeta').textContent = `${fmtBytes(sumRx)} dual-TCP rx · ${activePeers} peers · ${seeds} seeds · DHT ${s.dhtNodes || 0} nodes`;
-  $('modeTag').textContent = s.mode === 'dual' ? (s.dualActive ? 'DUAL TCP + uTP ON' : 'SINGLE FALLBACK') : `${s.mode.toUpperCase()} ONLY`;
+  $('modeTag').textContent = s.mode === 'dual' ? (s.dualActive ? 'LIBTORRENT DUAL-IF' : 'SINGLE FALLBACK') : `${s.mode.toUpperCase()} ONLY`;
   $('peakTag').textContent = `Peak: ${fmtSpeed(s.peakBps || 0)} · ${fmtMbps(s.peakBps || 0)}`;
   $('topoSummary').textContent = `${(wifi.activeConns || 0) + (pppoe.activeConns || 0)} live sockets · port ${s.listenPort || 0}`;
 

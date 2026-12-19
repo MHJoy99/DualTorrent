@@ -8,6 +8,9 @@
 # Local runtime state & logs (never commit user data)
 *.log
 sessions.json
+sessions_v3.json
+resume_v3/
+venv/
 *.bolt.db
 downloads/
 assets/potplayer.png

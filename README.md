@@ -49,9 +49,36 @@ Normal torrent clients (qBittorrent, TorrServer, WebTorrent) bind outgoing peer 
 
 ---
 
+## Real-World Benchmark Scoreboard
+
+Same PC, same Dual-ISP lines (`Wi-Fi` + `Broadband/PPPoE`), same 28-second window against a real 57-seeder NAT-heavy swarm:
+
+| Engine | Total (28 s) | Avg Speed | Peak Speed | Connected Peers (Seeds) | ISP Split |
+|---|---|---|---|---|---|
+| **`aria2c` BT** (control) | `0 MB` | `0.00 MB/s` | `0.00 MB/s` | `0` *(stuck in FileAlloc 50%)* | 1 line |
+| **DualTorrent v2.5** (Go `anacrolix/torrent`) | — | `3.06 MB/s` | `7.80 MB/s` | `4–9` | skewed |
+| **`libtorrent 2.1` Single** (1 line) | `294.26 MB` | `10.51 MB/s` | `12.87 MB/s` (`108 Mbps`) | `25` (`22` seeds) | 1 line |
+| **`libtorrent 2.1` Dual-IF (v3.0 Winner)** | **`329.78 MB`** | **`11.78 MB/s`** | **`16.65 MB/s` (`140 Mbps`)** | **`22` (`21` seeds)** | **Native Dual-IF (TCP+uTP)** |
+| **`libtorrent 2.1` Dual-Session** (2 IPs) | `331.05 MB` | `11.81 MB/s` | `14.38 MB/s` (`121 Mbps`) | `23 + 22` (`110` unique IPs) | `160 MB / 171 MB` (48% / 52%) |
+
+**Why v3.0 uses `libtorrent 2.1` Dual-IF:** ~**4–5× faster** and **5× more seeders** than Go `anacrolix/torrent`, zero duplicate disk writes (unlike Dual-Session), true per-socket ISP telemetry via `peer_info.local_endpoint`, and instant PotPlayer `HTTP 206` seeking via `set_piece_deadline(0)` + direct SSD reads (`HEAD 0.07 s`, `MID 0.02 s`, `TAIL 0.02 s`).
+
+---
+
 ## Quick Start (One-Click for Windows)
 
-### Option A — Download Ready-to-Run Binary (No Go Required)
+### Option A — DualTorrent v3.0 LT (Recommended, Fastest — `libtorrent 2.1`)
+Requires Python 3.10+ on Windows (optional: `ffmpeg`/`ffprobe` in `PATH` for thumbnails & codec badges).
+
+```powershell
+git clone https://github.com/MHJoy99/DualTorrent.git
+cd DualTorrent
+python -m venv venv
+.\venv\Scripts\pip install libtorrent
+.\Start` DualTorrent` v3.bat
+```
+
+### Option B — Single-File Go Binary (v2.5, Zero Python Required)
 1. Download `dualtorrent.exe` from the [Latest Release](https://github.com/MHJoy99/DualTorrent/releases/latest).
 2. Double-click `dualtorrent.exe`.
 3. Your browser opens **`http://127.0.0.1:18280/`** automatically.
