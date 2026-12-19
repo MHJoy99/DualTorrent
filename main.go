@@ -45,8 +45,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:18280", "local HTTP server listen address")
 	saveDir := flag.String("dir", defaultSaveDir(), "directory to store torrent data")
 	noBrowser := flag.Bool("no-browser", false, "do not open browser automatically")
-	allowUTP := flag.Bool("utp", false, "enable uTP (off by default so all peer traffic bonds over dual TCP)")
-	maxConns := flag.Int("conns", 250, "max established peer connections per torrent")
+	allowUTP := flag.Bool("utp", true, "enable uTP (essential for reaching NAT/home-router seeders)")
+	maxConns := flag.Int("conns", 300, "max established peer connections per torrent")
 	flag.Parse()
 
 	// Single-instance polish: clicking Start Menu shortcut again opens the existing UI
@@ -80,25 +80,31 @@ func main() {
 	cfg.DataDir = *saveDir
 	cfg.DisableIPv6 = true
 	cfg.DisableUTP = !*allowUTP
-	cfg.DialForPeerConns = false
+	// Keep built-in dialers ON when uTP is enabled so we reach NAT/uTP-only seeders (50-80% of home swarms),
+	// while still adding DualTCPDialer to spread TCP connections across both ISPs.
+	cfg.DialForPeerConns = *allowUTP
 	cfg.AcceptPeerConnections = true
+	cfg.HeaderObfuscationPolicy = torrent.HeaderObfuscationPolicy{
+		Preferred:        true,
+		RequirePreferred: false,
+	}
 	cfg.HTTPDialContext = dualDialer.DialContext
 	cfg.EstablishedConnsPerTorrent = *maxConns
-	cfg.HalfOpenConnsPerTorrent = 100
-	cfg.TotalHalfOpenConns = 200
-	cfg.TorrentPeersLowWater = 100
-	cfg.TorrentPeersHighWater = 800
+	cfg.HalfOpenConnsPerTorrent = 150
+	cfg.TotalHalfOpenConns = 300
+	cfg.TorrentPeersLowWater = 150
+	cfg.TorrentPeersHighWater = 1200
 	cfg.MinDialTimeout = 2 * time.Second
-	cfg.NominalDialTimeout = 5 * time.Second
+	cfg.NominalDialTimeout = 6 * time.Second
 	cfg.DisableAcceptRateLimiting = true
-	cfg.PieceHashersPerTorrent = 4 // saturate multi-core CPU hashing at 100+ MB/s
+	cfg.PieceHashersPerTorrent = 4
 	cfg.MaxAllocPeerRequestDataPerConn = 8 << 20
 	cfg.DropDuplicatePeerIds = true
 	cfg.DropMutuallyCompletePeers = true
 	cfg.Seed = false
 	cfg.Slogger = NewSlogBridge(hub)
-	// 2 MB/s upload headroom keeps tit-for-tat unchoking & ACKs fast without flooding uplink
-	cfg.UploadRateLimiter = rate.NewLimiter(rate.Limit(2<<20), 4<<20)
+	// 4 MB/s upload headroom keeps tit-for-tat unchoking & ACKs snappy
+	cfg.UploadRateLimiter = rate.NewLimiter(rate.Limit(4<<20), 8<<20)
 
 	cl, err := torrent.NewClient(cfg)
 	if err != nil {

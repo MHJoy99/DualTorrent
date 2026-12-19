@@ -611,7 +611,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M4 6h6l4 6-4 6H4l4-6zm8 0h6l4 6-4 6h-6l4-6z"/></svg>
       </div>
       <div>
-        <h1>DualTorrent <span class="ver">v2.2</span></h1>
+        <h1>DualTorrent <span class="ver">v2.3</span></h1>
         <div class="sub">Live seekable torrent streamer · Dual-ISP TCP bonding · PotPlayer ready</div>
       </div>
     </div>
@@ -1288,13 +1288,14 @@ function render(s) {
   $('pppoeMeta').textContent = `${fmtMbps(pppoe.rxBps || 0)} · ${fmtBytes(pppoe.rxBytes || 0)} rx · ${pppoe.activeConns || 0} live · ${pppoe.avgDialMs || 0}ms`;
 
   const ts = s.torrents || [];
-  const sumBps = (wifi.rxBps || 0) + (pppoe.rxBps || 0);
+  const wireBps = (wifi.rxBps || 0) + (pppoe.rxBps || 0);
+  const sumBps = Math.max(wireBps, s.totalTorrentBps || 0);
   const sumRx = (wifi.rxBytes || 0) + (pppoe.rxBytes || 0);
   const activePeers = ts.reduce((a, t) => a + (t.activePeers || 0), 0);
   const seeds = ts.reduce((a, t) => a + (t.connectedSeeders || 0), 0);
   $('totalSpeed').textContent = `${fmtSpeed(sumBps)} · ${fmtMbps(sumBps)}`;
-  $('totalMeta').textContent = `${fmtBytes(sumRx)} rx · ${activePeers} peers · ${seeds} seeds · DHT ${s.dhtNodes || 0} nodes`;
-  $('modeTag').textContent = s.mode === 'dual' ? (s.dualActive ? 'DUAL TCP BONDING' : 'SINGLE FALLBACK') : `${s.mode.toUpperCase()} ONLY`;
+  $('totalMeta').textContent = `${fmtBytes(sumRx)} dual-TCP rx · ${activePeers} peers · ${seeds} seeds · DHT ${s.dhtNodes || 0} nodes`;
+  $('modeTag').textContent = s.mode === 'dual' ? (s.dualActive ? 'DUAL TCP + uTP ON' : 'SINGLE FALLBACK') : `${s.mode.toUpperCase()} ONLY`;
   $('peakTag').textContent = `Peak: ${fmtSpeed(s.peakBps || 0)} · ${fmtMbps(s.peakBps || 0)}`;
   $('topoSummary').textContent = `${(wifi.activeConns || 0) + (pppoe.activeConns || 0)} live sockets · port ${s.listenPort || 0}`;
 

@@ -497,6 +497,14 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	if l, ok := lines["Broadband Connection"]; ok {
 		curCombined += l.RxBps
 	}
+	// Also include total torrent read rate so built-in uTP peer traffic is accurately shown
+	var totalTorrentBps int64
+	for _, ts := range out {
+		totalTorrentBps += ts.DlBps
+	}
+	if totalTorrentBps > curCombined {
+		curCombined = totalTorrentBps
+	}
 	s.mu.Lock()
 	if curCombined > s.peakBps {
 		s.peakBps = curCombined
@@ -505,26 +513,27 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"saveDir":     s.saveDir,
-		"routeOk":     routeOk,
-		"routeNote":   routeNote,
-		"dualActive":  dualActive,
-		"mode":        mode,
-		"uptimeSec":   int64(time.Since(s.startedAt).Seconds()),
-		"listenPort":  s.cl.LocalPort(),
-		"dhtServers":  len(s.cl.DhtServers()),
-		"dhtNodes":    dhtNodes,
-		"diskFree":    diskFree,
-		"diskTotal":   diskTotal,
-		"goVersion":   runtime.Version(),
-		"logCounts":   s.hub.Counts(),
-		"lines":       lines,
-		"history":     s.lm.History(),
-		"streams":     streamsCopy,
-		"torrents":    out,
-		"library":     libItems,
-		"librarySize": libBytes,
-		"peakBps":     peakBps,
+		"saveDir":         s.saveDir,
+		"routeOk":         routeOk,
+		"routeNote":       routeNote,
+		"dualActive":      dualActive,
+		"mode":            mode,
+		"uptimeSec":       int64(time.Since(s.startedAt).Seconds()),
+		"listenPort":      s.cl.LocalPort(),
+		"dhtServers":      len(s.cl.DhtServers()),
+		"dhtNodes":        dhtNodes,
+		"diskFree":        diskFree,
+		"diskTotal":       diskTotal,
+		"goVersion":       runtime.Version(),
+		"logCounts":       s.hub.Counts(),
+		"lines":           lines,
+		"history":         s.lm.History(),
+		"streams":         streamsCopy,
+		"torrents":        out,
+		"library":         libItems,
+		"librarySize":     libBytes,
+		"peakBps":         peakBps,
+		"totalTorrentBps": totalTorrentBps,
 	})
 }
 

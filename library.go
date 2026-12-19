@@ -167,6 +167,12 @@ func (s *Server) scanLibrary() ([]LibraryItem, int64) {
 		relSlash := filepath.ToSlash(rel)
 		isVid := isVideoFile(name)
 		size := info.Size()
+		fullLow := strings.ToLower(path)
+		isActive := activePaths[fullLow]
+		// Don't clutter Downloaded Library with 0-byte placeholders or active in-progress torrent files
+		if size == 0 || isActive {
+			return nil
+		}
 		totalBytes += size
 		thumb := ""
 		probeText := ""
@@ -183,7 +189,7 @@ func (s *Server) scanLibrary() ([]LibraryItem, int64) {
 			ModTime:   info.ModTime().Format("2006-01-02 15:04"),
 			ModUnix:   info.ModTime().Unix(),
 			IsVideo:   isVid,
-			Active:    activePaths[strings.ToLower(path)],
+			Active:    false,
 			ThumbURL:  thumb,
 			ProbeText: probeText,
 		})
