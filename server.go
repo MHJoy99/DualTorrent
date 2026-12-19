@@ -56,6 +56,7 @@ type TorrentMeta struct {
 	SeekRatio  float64 // 0..1 last HTTP stream offset requested
 	SeekActive bool
 	Pinned     map[int]bool
+	Verified   map[int]bool
 }
 
 type StreamEvent struct {
@@ -163,6 +164,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/api/library/clear", s.handleLibClear)
 	mux.HandleFunc("/api/lib/thumb", s.handleLibThumb)
 	mux.HandleFunc("/api/open-folder", s.handleOpenFolder)
+	mux.HandleFunc("/api/debug/pieces", s.handleDebugPieces)
 	mux.HandleFunc("/playlist/", s.handlePlaylist)
 	mux.HandleFunc("/stream/", s.handleStream)
 	return mux
@@ -572,7 +574,6 @@ func (s *Server) registerTorrent(t *torrent.Torrent, autoPlay bool) {
 		var bestLen int64 = -1
 		for idx, f := range t.Files() {
 			if isVideoFile(f.DisplayPath()) {
-				f.Download()
 				if f.Length() > bestLen {
 					bestLen = f.Length()
 					bestIdx = idx
@@ -582,7 +583,14 @@ func (s *Server) registerTorrent(t *torrent.Torrent, autoPlay bool) {
 		if bestIdx < 0 {
 			t.DownloadAll()
 		} else {
-			s.pinHeaderAndTail(t.Files()[bestIdx])
+			// Pin head & tail with PiecePriorityNow BEFORE bulk f.Download() so the very first
+			// peer requests grab MKV header + Cues / MP4 moov atom immediately.
+			s.pinHeaderAndTail(t.Files()[bestIdx], false)
+			for _, f := range t.Files() {
+				if isVideoFile(f.DisplayPath()) {
+					f.Download()
+				}
+			}
 		}
 
 		if autoPlay && bestIdx >= 0 {
@@ -602,7 +610,7 @@ func (s *Server) registerTorrent(t *torrent.Torrent, autoPlay bool) {
 	}()
 }
 
-func (s *Server) pinHeaderAndTail(f *torrent.File) {
+func (s *Server) pinHeaderAndTail(f *torrent.File, quiet bool) {
 	t := f.Torrent()
 	info := t.Info()
 	if info == nil || info.PieceLength <= 0 {
@@ -625,28 +633,103 @@ func (s *Server) pinHeaderAndTail(f *torrent.File) {
 	lastPiece := int((f.Offset() + f.Length() - 1) / info.PieceLength)
 
 	pinned := 0
+	var needVerify []int
 	s.mu.Lock()
 	m := s.meta[ih]
 	if m != nil && m.Pinned == nil {
 		m.Pinned = map[int]bool{}
 	}
+	if m != nil && m.Verified == nil {
+		m.Verified = map[int]bool{}
+	}
+	// Use PiecePriorityNow so head (header) and tail (MKV Cues / MP4 moov) ALWAYS beat
+	// background download and read-ahead — prevents PotPlayer's 5s HTTP timeout loop.
 	for i := firstPiece; i <= headEndPiece && i < t.NumPieces(); i++ {
-		t.Piece(i).SetPriority(types.PiecePriorityHigh)
+		if !t.PieceState(i).Complete {
+			t.Piece(i).SetPriority(types.PiecePriorityNow)
+			if m != nil && !m.Verified[i] {
+				m.Verified[i] = true
+				needVerify = append(needVerify, i)
+			}
+		}
 		if m != nil {
 			m.Pinned[i] = true
 		}
 		pinned++
 	}
 	for i := tailStartPiece; i <= lastPiece && i < t.NumPieces(); i++ {
-		t.Piece(i).SetPriority(types.PiecePriorityHigh)
+		if !t.PieceState(i).Complete {
+			t.Piece(i).SetPriority(types.PiecePriorityNow)
+			if m != nil && !m.Verified[i] {
+				m.Verified[i] = true
+				needVerify = append(needVerify, i)
+			}
+		}
 		if m != nil {
 			m.Pinned[i] = true
 		}
 		pinned++
 	}
 	s.mu.Unlock()
-	s.hub.Logf("INFO", "PIECE", "Pinned %d head/tail pieces for %s (head %d-%d, tail %d-%d)",
-		pinned, filepath.Base(f.DisplayPath()), firstPiece, headEndPiece, tailStartPiece, lastPiece)
+	if len(needVerify) > 0 {
+		go func(ids []int) {
+			for _, id := range ids {
+				t.Piece(id).VerifyData()
+			}
+		}(needVerify)
+	}
+	if !quiet {
+		s.hub.Logf("INFO", "PIECE", "Pinned %d head/tail pieces (NOW) for %s (head %d-%d, tail %d-%d)",
+			pinned, filepath.Base(f.DisplayPath()), firstPiece, headEndPiece, tailStartPiece, lastPiece)
+	}
+}
+
+func (s *Server) handleDebugPieces(w http.ResponseWriter, r *http.Request) {
+	ih := r.URL.Query().Get("ih")
+	t := s.findTorrent(ih)
+	if t == nil || t.Info() == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+		return
+	}
+	from, _ := strconv.Atoi(r.URL.Query().Get("from"))
+	to, _ := strconv.Atoi(r.URL.Query().Get("to"))
+	if to <= from || to > t.NumPieces() {
+		to = t.NumPieces()
+	}
+	if to-from > 64 {
+		from = to - 64
+	}
+	rows := make([]map[string]any, 0, to-from)
+	for i := from; i < to; i++ {
+		ps := t.PieceState(i)
+		rows = append(rows, map[string]any{
+			"i":        i,
+			"complete": ps.Complete,
+			"partial":  ps.Partial,
+			"checking": ps.Checking,
+			"queued":   ps.QueuedForHash,
+			"prio":     int(ps.Priority),
+			"ok":       ps.Ok,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"pieces": rows, "numPieces": t.NumPieces()})
+}
+
+func (s *Server) boostRangePieces(f *torrent.File, offsetBytes int64, count int) {
+	t := f.Torrent()
+	info := t.Info()
+	if info == nil || info.PieceLength <= 0 {
+		return
+	}
+	p := int((f.Offset() + offsetBytes) / info.PieceLength)
+	if p < 0 {
+		p = 0
+	}
+	for i := p; i < p+count && i < t.NumPieces(); i++ {
+		if !t.PieceState(i).Complete {
+			t.Piece(i).SetPriority(types.PiecePriorityNow)
+		}
+	}
 }
 
 func (s *Server) handleAdd(w http.ResponseWriter, r *http.Request) {
@@ -881,7 +964,7 @@ func (s *Server) launchPotPlayer(t *torrent.Torrent, fileIndex int, playlist boo
 			return fmt.Errorf("file index out of range")
 		}
 		f := files[fileIndex]
-		s.pinHeaderAndTail(f)
+		s.pinHeaderAndTail(f, false)
 		base := filepath.Base(f.DisplayPath())
 		target = fmt.Sprintf("%s/stream/%s/%d/%s", s.baseURL, t.InfoHash().HexString(), fileIndex, url.PathEscape(base))
 	}
@@ -1065,10 +1148,13 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 	f := files[idx]
 	f.Download()
-	s.pinHeaderAndTail(f)
+	s.pinHeaderAndTail(f, true)
 
 	rng := r.Header.Get("Range")
 	offset := parseRangeOffset(rng, f.Length())
+	if offset > 0 && f.Length() > 0 {
+		s.boostRangePieces(f, int64(offset*float64(f.Length())), 6)
+	}
 	base := filepath.Base(f.DisplayPath())
 	t0 := time.Now()
 	ev := StreamEvent{
@@ -1101,7 +1187,12 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 	reader := f.NewReader()
 	defer reader.Close()
 	reader.SetContext(r.Context())
-	reader.SetReadahead(64 << 20)
+	// For tail index probes (MKV Cues / MP4 moov), keep read-ahead tight so we don't starve the exact byte.
+	if offset >= 0.95 {
+		reader.SetReadahead(4 << 20)
+	} else {
+		reader.SetReadahead(64 << 20)
+	}
 	reader.SetResponsive()
 
 	ext := strings.ToLower(filepath.Ext(base))
