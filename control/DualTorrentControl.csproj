@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+    <AssemblyName>DualTorrentControl</AssemblyName>
+    <RootNamespace>DualTorrentControl</RootNamespace>
+    <ApplicationIcon Condition="Exists('..\assets\dualtorrent.ico')">..\assets\dualtorrent.ico</ApplicationIcon>
+    <Version>3.0.0</Version>
+    <Product>DualTorrent Control Panel</Product>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <TieredPGO>true</TieredPGO>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+</Project>

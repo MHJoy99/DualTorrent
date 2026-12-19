@@ -361,6 +361,7 @@ class DualTorrentEngine:
         self.streams: collections.deque[dict[str, Any]] = collections.deque(maxlen=60)
         self.stream_seq = 0
         self.peak_bps = 0
+        self.upload_limit = 4 * 1024 * 1024 # 0 = Unlimited (Seed Boost)
         self.thumb_cache: dict[str, bytes] = {}
         self.thumb_tried: dict[str, float] = {}
         self.probe_cache: dict[str, str] = {}
@@ -429,6 +430,14 @@ class DualTorrentEngine:
         })
         self.hub.log("INFO", "ROUTE", f"Bonding mode -> {mode.upper()} (listen={listen_if})")
         return mode
+
+    def set_upload_limit(self, bytes_per_sec: int) -> int:
+        val = max(0, int(bytes_per_sec))
+        self.upload_limit = val
+        self.ses.apply_settings({"upload_rate_limit": val})
+        label = "UNLIMITED (Seed Boost)" if val == 0 else f"{val / 1048576:.1f} MB/s"
+        self.hub.log("INFO", "SYS", f"Upload limit -> {label}")
+        return val
 
     def _save_sessions(self) -> None:
         with self.lock:
@@ -947,6 +956,7 @@ class DualTorrentEngine:
             "librarySize": lib_bytes,
             "peakBps": self.peak_bps,
             "totalTorrentBps": total_t_bps,
+            "uploadLimit": self.upload_limit,
         }
 
     def shutdown(self) -> None:
@@ -1292,6 +1302,10 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/api/mode":
             b = self._read_json()
             self._json(200, {"ok": True, "mode": eng.set_mode(b.get("mode", "dual"))})
+        elif p == "/api/upload-limit":
+            b = self._read_json()
+            val = eng.set_upload_limit(int(b.get("bytesPerSec", 0)))
+            self._json(200, {"ok": True, "uploadLimit": val})
         elif p == "/api/play":
             b = self._read_json()
             try:

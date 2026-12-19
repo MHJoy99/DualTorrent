@@ -11,6 +11,9 @@ sessions.json
 sessions_v3.json
 resume_v3/
 venv/
+app/
+control/bin/
+control/obj/
 *.bolt.db
 downloads/
 assets/potplayer.png
